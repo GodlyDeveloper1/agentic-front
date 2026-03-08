@@ -27,7 +27,14 @@ interface Agent {
   address: string;
   history: Array<{
     timestamp: string;
-    decision: any;
+    decision: {
+      action?: {
+        type: string;
+        params: any;
+      };
+      reason: string;
+      confidence: number;
+    };
     result?: any;
     error?: string;
   }>;
@@ -41,40 +48,38 @@ function App() {
   const [success, setSuccess] = useState<string | null>(null);
   const [balanceHistory, setBalanceHistory] = useState<any[]>([]);
 
-const API_BASE = process.env.NODE_ENV === 'production' 
-  ? 'https://agentic-wallet-api.onrender.com/api'  // Your LIVE backend
-  : 'http://localhost:3000/api';
+  const API_BASE = process.env.NODE_ENV === 'production' 
+    ? 'https://agentic-wallet-api.onrender.com/api'
+    : 'http://localhost:3000/api';
 
- const loadAgents = useCallback(async () => {
-  try {
-    const response = await fetch(`${API_BASE}/agents`);
-    const data = await response.json();
-    setAgents(data.agents || []);
-    
-    setBalanceHistory(prev => {
-      const newEntry: any = {
-        timestamp: new Date().toLocaleTimeString()
-      };
-      (data.agents || []).forEach((agent: Agent) => {
-        newEntry[agent.id] = agent.balance;
+  const loadAgents = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_BASE}/agents`);
+      const data = await response.json();
+      setAgents(data.agents || []);
+      
+      setBalanceHistory(prev => {
+        const newEntry: any = {
+          timestamp: new Date().toLocaleTimeString()
+        };
+        (data.agents || []).forEach((agent: Agent) => {
+          newEntry[agent.id] = agent.balance;
+        });
+        const newHistory = [...prev, newEntry];
+        return newHistory.slice(-20);
       });
-      const newHistory = [...prev, newEntry];
-      return newHistory.slice(-20);
-    });
-    
-    setError(null);
-  } catch (err) {
-    setError('Failed to fetch agents');
-  }
-}, [API_BASE]); // Add dependencies
-
-  
+      
+      setError(null);
+    } catch (err) {
+      setError('Failed to fetch agents');
+    }
+  }, [API_BASE]);
 
   useEffect(() => {
     loadAgents();
     const interval = setInterval(loadAgents, 5000);
     return () => clearInterval(interval);
-  }, [loadAgents]); // Add loadAgents to dependency array
+  }, [loadAgents]);
 
   const handleCreateAgent = async () => {
     if (!newAgentId.trim()) return;
@@ -83,7 +88,11 @@ const API_BASE = process.env.NODE_ENV === 'production'
       const response = await fetch(`${API_BASE}/agents`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: 'create-agent', agentId: newAgentId, amount: 0.1 })
+        body: JSON.stringify({ 
+          command: 'create-agent', 
+          agentId: newAgentId, 
+          amount: 0.1 
+        })
       });
       const result = await response.json();
       if (result.success) {
@@ -105,14 +114,16 @@ const API_BASE = process.env.NODE_ENV === 'production'
       const response = await fetch(`${API_BASE}/agents`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: 'run-multiple-cycles', amount: 3 })
+        body: JSON.stringify({ 
+          command: 'run-cycle'  // Fixed: Changed from 'run-multiple-cycles'
+        })
       });
       const result = await response.json();
       if (result.success) {
-        setSuccess('Cycles completed');
+        setSuccess('Cycle completed - agents are thinking!');
         await loadAgents();
       } else {
-        setError(result.error || 'Failed to run cycles');
+        setError(result.error || 'Failed to run cycle');
       }
     } catch (err: any) {
       setError(err.message);
@@ -125,7 +136,10 @@ const API_BASE = process.env.NODE_ENV === 'production'
       const response = await fetch(`${API_BASE}/agents`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: 'stop-agent', agentId })
+        body: JSON.stringify({ 
+          command: 'stop-agent', 
+          agentId 
+        })
       });
       const result = await response.json();
       if (result.success) {
@@ -137,6 +151,16 @@ const API_BASE = process.env.NODE_ENV === 'production'
     } catch (err: any) {
       setError(err.message);
     }
+  };
+
+  const getActionTypeDisplay = (decision: any) => {
+    if (!decision || !decision.action) return 'THINKING';
+    return decision.action.type || 'DECIDING';
+  };
+
+  const getActionReason = (decision: any) => {
+    if (!decision) return 'No data';
+    return decision.reason || 'Analyzing market conditions';
   };
 
   return (
@@ -194,12 +218,12 @@ const API_BASE = process.env.NODE_ENV === 'production'
             startIcon={<PlayArrowIcon />}
             sx={{ height: '56px' }}
           >
-            Run Cycles
+            Run 1 Cycle
           </Button>
         </Box>
       </Paper>
 
-      {/* Agent Cards - Using Flexbox instead of Grid */}
+      {/* Agent Cards */}
       <Typography variant="h5" gutterBottom>Active Agents ({agents.length})</Typography>
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, mb: 4 }}>
         {agents.map((agent) => (
@@ -263,6 +287,7 @@ const API_BASE = process.env.NODE_ENV === 'production'
                   size="small"
                   onClick={() => handleStopAgent(agent.id)}
                   startIcon={<StopIcon />}
+                  disabled={agent.status === 'STOPPED'}
                 >
                   Stop Agent
                 </Button>
@@ -307,9 +332,17 @@ const API_BASE = process.env.NODE_ENV === 'production'
         </Paper>
       )}
 
-      {/* Activity Feed */}
+      {/* Live Activity Feed - NOW POPULATED! */}
       <Paper sx={{ p: 3 }}>
-        <Typography variant="h6" gutterBottom>Live Activity Feed</Typography>
+        <Typography variant="h6" gutterBottom>
+          🤖 Live Agent Decision Feed
+          <Chip 
+            label="Real-time AI decisions" 
+            size="small" 
+            color="primary" 
+            sx={{ ml: 2 }}
+          />
+        </Typography>
         <TableContainer>
           <Table>
             <TableHead>
@@ -318,16 +351,32 @@ const API_BASE = process.env.NODE_ENV === 'production'
                 <TableCell>Agent</TableCell>
                 <TableCell>Action</TableCell>
                 <TableCell>Status</TableCell>
-                <TableCell>Details</TableCell>
+                <TableCell>AI Reasoning</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {agents.flatMap((agent) => 
-                (agent.history || []).map((tx, idx) => (
+                (agent.history || []).slice().reverse().map((tx, idx) => (
                   <TableRow key={`${agent.id}-${idx}`} hover>
-                    <TableCell>{tx.timestamp ? new Date(tx.timestamp).toLocaleTimeString() : 'N/A'}</TableCell>
-                    <TableCell><Chip label={agent.id} size="small" variant="outlined" /></TableCell>
-                    <TableCell>{tx.decision?.action?.type || 'NONE'}</TableCell>
+                    <TableCell>
+                      {tx.timestamp ? new Date(tx.timestamp).toLocaleTimeString() : 'N/A'}
+                    </TableCell>
+                    <TableCell>
+                      <Chip 
+                        label={agent.id} 
+                        size="small" 
+                        variant="outlined"
+                        color={tx.error ? 'error' : 'primary'}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Chip
+                        label={getActionTypeDisplay(tx.decision)}
+                        size="small"
+                        variant="outlined"
+                        color="secondary"
+                      />
+                    </TableCell>
                     <TableCell>
                       <Chip
                         label={tx.error ? 'Failed' : 'Success'}
@@ -335,14 +384,34 @@ const API_BASE = process.env.NODE_ENV === 'production'
                         size="small"
                       />
                     </TableCell>
-                    <TableCell>{tx.decision?.reason || 'No details'}</TableCell>
+                    <TableCell>
+                      <Typography variant="body2">
+                        {getActionReason(tx.decision)}
+                        {tx.result?.signature && (
+                          <Box component="span" sx={{ ml: 1, color: 'text.secondary' }}>
+                            (Tx: {tx.result.signature.substring(0, 8)}...)
+                          </Box>
+                        )}
+                      </Typography>
+                    </TableCell>
                   </TableRow>
                 ))
               )}
               {agents.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5} align="center" sx={{ py: 3 }}>
-                    <Typography color="text.secondary">No activity yet. Create an agent to see actions!</Typography>
+                    <Typography color="text.secondary">
+                      No agents yet. Create one and run cycles to see AI decisions!
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              )}
+              {agents.length > 0 && agents.every(a => a.history.length === 0) && (
+                <TableRow>
+                  <TableCell colSpan={5} align="center" sx={{ py: 3 }}>
+                    <Typography color="text.secondary">
+                      Click "Run 1 Cycle" to see your AI agents think and decide!
+                    </Typography>
                   </TableCell>
                 </TableRow>
               )}
@@ -361,7 +430,7 @@ const API_BASE = process.env.NODE_ENV === 'production'
         }}>
           <Paper sx={{ p: 3, display: 'flex', alignItems: 'center', gap: 2 }}>
             <CircularProgress />
-            <Typography>Processing...</Typography>
+            <Typography>Processing AI decisions...</Typography>
           </Paper>
         </Box>
       )}
@@ -369,7 +438,7 @@ const API_BASE = process.env.NODE_ENV === 'production'
       {/* Footer */}
       <Box sx={{ mt: 4, textAlign: 'center' }}>
         <Typography variant="body2" color="text.secondary">
-          ⚡ Built for Superteam Earn Challenge • Solana Devnet • Real-time updates every 5s
+          ⚡ Built for Superteam Earn Challenge • Solana Devnet • AI agents thinking every 5s
         </Typography>
       </Box>
     </Container>
