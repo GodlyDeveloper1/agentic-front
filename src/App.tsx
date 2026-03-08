@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, 
   Tooltip, Legend, ResponsiveContainer 
@@ -7,7 +7,7 @@ import {
   Container, Paper, Typography, Card, 
   CardContent, Button, TextField, Alert,
   Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, Chip, AppBar, Toolbar, 
+  TableHead, TableRow, Chip, 
   IconButton, Box, CircularProgress
 } from '@mui/material';
 import RefreshIcon from '@mui/icons-material/Refresh';
@@ -45,35 +45,36 @@ const API_BASE = process.env.NODE_ENV === 'production'
   ? 'https://agentic-wallet-api.onrender.com/api'  // Your LIVE backend
   : 'http://localhost:3000/api';
 
-  const loadAgents = async () => {
-    try {
-      const response = await fetch(`${API_BASE}/agents`);
-      const data = await response.json();
-      setAgents(data.agents || []);
-      
+ const loadAgents = useCallback(async () => {
+  try {
+    const response = await fetch(`${API_BASE}/agents`);
+    const data = await response.json();
+    setAgents(data.agents || []);
+    
+    setBalanceHistory(prev => {
       const newEntry: any = {
         timestamp: new Date().toLocaleTimeString()
       };
       (data.agents || []).forEach((agent: Agent) => {
         newEntry[agent.id] = agent.balance;
       });
-      
-      setBalanceHistory(prev => {
-        const newHistory = [...prev, newEntry];
-        return newHistory.slice(-20);
-      });
-      
-      setError(null);
-    } catch (err) {
-      setError('Failed to fetch agents');
-    }
-  };
+      const newHistory = [...prev, newEntry];
+      return newHistory.slice(-20);
+    });
+    
+    setError(null);
+  } catch (err) {
+    setError('Failed to fetch agents');
+  }
+}, [API_BASE]); // Add dependencies
+
+  
 
   useEffect(() => {
     loadAgents();
     const interval = setInterval(loadAgents, 5000);
     return () => clearInterval(interval);
-  }, []);
+  }, [loadAgents]); // Add loadAgents to dependency array
 
   const handleCreateAgent = async () => {
     if (!newAgentId.trim()) return;
